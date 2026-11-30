@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Flame, Home, LayoutGrid } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { Tag } from "@/lib/types";
 import { LeftTags } from "./left-tags";
 import { JoinCtaCard } from "./join-cta-card";
 
@@ -20,8 +21,10 @@ const nav = [
 
 export function LeftSidebar({
   showCta,
+  tagItems = [],
 }: {
   showCta: boolean;
+  tagItems?: { tag: Tag; count: number }[];
 }) {
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -67,7 +70,7 @@ export function LeftSidebar({
         <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Top Tags
         </p>
-        <LeftTags />
+        <LeftTags items={tagItems} />
       </div>
       {showCta && (
         <div className="mt-8">

@@ -70,7 +70,7 @@ model Vote {
   userId     String   @map("user_id")
   targetType String   @map("target_type")
   targetId   String   @map("target_id") @db.Uuid
-  value      Int
+  value      Int      @db.SmallInt
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@unique([userId, targetType, targetId])

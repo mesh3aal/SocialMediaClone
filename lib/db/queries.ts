@@ -1,6 +1,7 @@
+import { EnrichedCommentNode, nestCommentRows } from "../comment-tree";
 import { PostModel } from "../generated/prisma/models";
 import { prisma } from "../prisma";
-import { FeedSort, Post, User } from "../types";
+import { Comment, FeedSort, Post, Tag, User, VoteTarget } from "../types";
 
 export async function batchAuthorsForIds(
   authorIds: string[],
@@ -25,6 +26,15 @@ export async function batchAuthorsForIds(
   }
 
   return result;
+}
+
+export async function listTags(): Promise<Tag[]> {
+  const rows = await prisma.tag.findMany({ orderBy: { slug: "asc" } });
+  return rows.map((t) => ({
+    slug: t.slug,
+    label: t.label,
+    hashColor: t.hashColor,
+  }));
 }
 
 export type FeedPostRow = {
@@ -140,6 +150,33 @@ async function commentCountsForPosts(
   return m;
 }
 
+export async function getPostScore(postId: string): Promise<number> {
+  const agg = await prisma.vote.aggregate({
+    where: { targetType: "post", targetId: postId },
+    _sum: { value: true },
+  });
+  return Number(agg._sum.value ?? 0);
+}
+
+export async function getAuthorById(authorId: string): Promise<User> {
+  const row = await prisma.userProfile.findUnique({ where: { id: authorId } });
+  return row
+    ? { id: row.id, username: row.username }
+    : { id: authorId, username: `user_${authorId.slice(0, 6)}` };
+}
+
+export async function getPostById(id: string): Promise<Post | undefined> {
+  const row = await prisma.post.findUnique({ where: { id } });
+  if (!row) return undefined;
+
+  const [tagMap, ccMap] = await Promise.all([
+    tagsForPosts([id]),
+    commentCountsForPosts([id]),
+  ]);
+
+  return mapPostRow(row, tagMap.get(id) ?? [], ccMap.get(id) ?? 0);
+}
+
 async function voteSumsForPosts(
   postIds: string[],
 ): Promise<Map<string, number>> {
@@ -177,4 +214,130 @@ async function userVotesForPosts(
     m.set(r.targetId, v === -1 || v === 1 ? v : 0);
   }
   return m;
+}
+
+async function batchCommentScores(
+  commentIds: string[],
+): Promise<Map<string, number>> {
+  if (commentIds.length === 0) return new Map();
+  const rows = await prisma.vote.groupBy({
+    by: ["targetId"],
+    where: {
+      targetType: "comment",
+      targetId: { in: commentIds },
+    },
+    _sum: { value: true },
+  });
+  const m = new Map<string, number>();
+  for (const r of rows) {
+    m.set(r.targetId, Number(r._sum.value ?? 0));
+  }
+  return m;
+}
+
+async function batchUserVotesForComments(
+  userId: string,
+  commentIds: string[],
+): Promise<Map<string, -1 | 0 | 1>> {
+  const m = new Map<string, -1 | 0 | 1>();
+  if (commentIds.length === 0) return m;
+  const rows = await prisma.vote.findMany({
+    where: {
+      userId,
+      targetType: "comment",
+      targetId: { in: commentIds },
+    },
+  });
+  for (const r of rows) {
+    const v = r.value;
+    m.set(r.targetId, v === -1 || v === 1 ? v : 0);
+  }
+  return m;
+}
+
+export async function listTagsWithCounts(): Promise<
+  { tag: Tag; count: number }[]
+> {
+  const rows = await prisma.tag.findMany({
+    include: {
+      _count: {
+        select: { postTags: true },
+      },
+    },
+  });
+
+  return rows.map((r) => ({
+    tag: {
+      slug: r.slug,
+      label: r.label,
+      hashColor: r.hashColor,
+    },
+    count: r._count.postTags,
+  }));
+}
+
+export async function getUserVote(
+  userId: string | undefined,
+  type: VoteTarget,
+  targetId: string,
+): Promise<-1 | 0 | 1> {
+  if (!userId) return 0;
+
+  const row = await prisma.vote.findUnique({
+    where: {
+      userId_targetType_targetId: {
+        userId,
+        targetType: type,
+        targetId,
+      },
+    },
+  });
+
+  const v = row?.value;
+
+  return v === -1 || v === 1 ? v : 0;
+}
+
+export async function getCommentTree(
+  postId: string,
+  sessionUserId?: string,
+): Promise<EnrichedCommentNode[]> {
+  const flat = await listCommentsForPost(postId);
+  if (flat.length === 0) return [];
+  const authorIds = [...new Set(flat.map((c) => c.authorId))];
+  const authorMap = await batchAuthorsForIds(authorIds);
+
+  const commentIds = flat.map((c) => c.id);
+  const scoreMap = await batchCommentScores(commentIds);
+  const voteMap = sessionUserId
+    ? await batchUserVotesForComments(sessionUserId, commentIds)
+    : new Map<string, -1 | 0 | 1>();
+
+  const enriched = flat
+    .map((c) => {
+      const author = authorMap.get(c.authorId);
+      if (!author) return null;
+
+      return {
+        ...c,
+        author,
+        score: scoreMap.get(c.id) ?? 0,
+        userVote: (voteMap.get(c.id) ?? 0) as -1 | 0 | 1,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  return nestCommentRows(enriched);
+}
+
+export async function listCommentsForPost(postId: string): Promise<Comment[]> {
+  const rows = await prisma.comment.findMany({ where: { postId } });
+  return rows.map((c) => ({
+    id: c.id,
+    postId: c.postId,
+    authorId: c.authorId,
+    parentId: c.parentId,
+    body: c.body,
+    createdAt: c.createdAt.toISOString(),
+  }));
 }

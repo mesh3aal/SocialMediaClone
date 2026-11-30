@@ -1,29 +1,40 @@
 import { FeedSortTabs } from "@/components/feed/feed-sort-tabs";
 import { PostCard } from "@/components/feed/post-card";
-import { getSessionUser } from "@/lib/auth";
-import { batchAuthorsForIds, listPostsSorted } from "@/lib/db/queries";
-import { FeedSort, Tag } from "@/lib/types";
+import { RightTrending } from "@/components/layouts/right-trending";
+import { auth, getSessionUser } from "@/lib/auth";
+import {
+  batchAuthorsForIds,
+  listPostsSorted,
+  listTags,
+} from "@/lib/db/queries";
+import { getTrendingToday } from "@/lib/trending";
+import { FeedSort } from "@/lib/types";
 
 export default async function Home({
   searchParams,
 }: {
   searchParams: Promise<{ sort?: string; tag?: string }>;
 }) {
-  const sessionUser = await getSessionUser();
   const sp = await searchParams;
-  const sortRow = sp.sort;
+  const sortRaw = sp.sort;
   const sort: FeedSort =
-    sortRow === "new" || sortRow === "top" ? sortRow : "hot";
-  const tagFilter = sp.tag?.toLocaleLowerCase();
+    sortRaw === "new" || sortRaw === "top" ? sortRaw : "hot";
 
+  const tagFilter = sp.tag?.toLowerCase();
+
+  const sessionUser = await getSessionUser();
   const rows = await listPostsSorted(sort, tagFilter, sessionUser?.id);
+
+  const tags = await listTags();
+  const tagMap = new Map(tags.map((t) => [t.slug, t]));
 
   const authorIds = [...new Set(rows.map((r) => r.post.authorId))];
   const authorById = await batchAuthorsForIds(authorIds);
-
   if (sessionUser && authorById.has(sessionUser.id)) {
     authorById.set(sessionUser.id, sessionUser);
   }
+
+  const trending = getTrendingToday();
 
   const cards = rows.map((row) => {
     const author = authorById.get(row.post.authorId);
@@ -33,7 +44,7 @@ export default async function Home({
         key={row.post.id}
         post={row.post}
         author={author}
-        tagsBySlug={new Map<string, Tag>()}
+        tagsBySlug={tagMap}
         score={row.score}
         userVote={row.userVote}
       />
@@ -42,7 +53,7 @@ export default async function Home({
   return (
     <div className="flex gap-8">
       <div className="min-w-0 flex-1">
-        <FeedSortTabs />
+        <FeedSortTabs current={sort} tag={tagFilter} />
         <div className="space-y-4">
           {cards}
           {rows.length === 0 && (
@@ -52,6 +63,10 @@ export default async function Home({
           )}
         </div>
       </div>
+      <aside className="hidden w-72 shrink-0 space-y-6 lg:block">
+        <RightTrending items={trending} />
+        {/* <RightTopTags /> */}
+      </aside>
     </div>
   );
 }
