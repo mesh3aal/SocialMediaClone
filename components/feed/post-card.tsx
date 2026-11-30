@@ -2,7 +2,6 @@ import { formatRelativeTime } from "@/lib/generated/format";
 import { Post, Tag, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { UserAvatar } from "@neondatabase/auth/react";
-
 import { MessageSquare, Share2 } from "lucide-react";
 import Link from "next/link";
 
@@ -28,14 +27,24 @@ export function PostCard({
   const primarySlug = post.tagSlugs[0];
   const primaryTag = primarySlug ? tagsBySlug.get(primarySlug) : undefined;
   return (
-    <article>
-      <div>
-        <div>
+    <article className="flex gap-2 rounded-xl border border-border bg-card p-3 transition-colors hover:border-border">
+      {/* <VoteButtons
+        target="post"
+        targetId={post.id}
+        score={score}
+        userVote={userVote}
+      /> */}
+
+      <div className="min-w-0 flex-1">
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <UserAvatar user={author} size="sm" />
-          <Link href={`/post/${post.id}`} className="block">
+          <Link
+            href={`/post/${post.id}`}
+            className="font-medium text-foreground hover:text-primary hover:underline"
+          >
             u/{author.username}
           </Link>
-          <span>.</span>
+          <span>·</span>
           <span>{formatRelativeTime(post.createdAt)}</span>
         </div>
         <Link href={`/post/${post.id}`} className="block">
@@ -59,7 +68,6 @@ export function PostCard({
             </Link>
           </div>
         ) : null}
-
         <div className="mt-3 flex flex-wrap items-center gap-4 text-xs font-medium text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <MessageSquare className="size-4" />
